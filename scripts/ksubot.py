@@ -141,8 +141,8 @@ def get_rich_message():
     ]
     links = []
     if commit_url:
-        links += [RichMessageButton(text=RichTextBold(text=commit_label), url=commit_url)]
-    links += [RichMessageButton(text=RichTextBold(text="Workflow run"), url=RUN_URL)]
+        links += [RichMessageButton(text=RichTextBold(text=commit_label), url=commit_url,style="primary")]
+    links += [RichMessageButton(text=RichTextBold(text="Workflow run"), url=RUN_URL,style="success")]
     blocks.append(InputRichBlockButtons(buttons=links))
     if BRANCH != "main" and GITHUB_REF_TYPE != "tag":
         blocks.append(InputRichBlockParagraph(text=RichTextBold("⚠️⚠️DEV VERSION, PLEASE BACKUP BEFORE INSTALLATION⚠️⚠️")))
