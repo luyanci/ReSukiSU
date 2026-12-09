@@ -9,7 +9,7 @@ from telebot.asyncio_helper import ApiTelegramException
 from telebot.async_telebot import AsyncTeleBot
 from telebot.types import (InputMediaDocument, InputRichBlockDetails, InputRichBlockDocument,
                            InputRichBlockParagraph, InputRichBlockPreformatted, InputRichBlockSectionHeading,
-                           InputRichMessage, RichBlockCaption, RichTextBold, RichTextUrl)
+                           InputRichMessage,InputRichBlockButtons, RichBlockCaption, RichTextBold, RichMessageButton)
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 CHAT_ID = os.environ.get("CHAT_ID")
@@ -24,7 +24,6 @@ API_ID = 21724
 API_HASH = "3e0cb5efcd52300aec5994fdfc5bdc16"
 
 BOT_API_BASE_URL = "http://127.0.0.1:8081"
-NIGHTLY_LINK = "https://nightly.link/Baka-SU/BakaSU/workflows/build-manager/main/Manager-debug.zip"
 
 asyncio_helper.API_URL = f"{BOT_API_BASE_URL}/bot{{0}}/{{1}}"
 asyncio_helper.FILE_URL = f"{BOT_API_BASE_URL}/file/bot{{0}}/{{1}}"
@@ -142,9 +141,9 @@ def get_rich_message():
     ]
     links = []
     if commit_url:
-        links += [RichTextUrl(commit_label, commit_url), "   ·   "]
-    links += [RichTextUrl("Workflow run", RUN_URL), "   ·   ", RichTextUrl("Latest Debug build", NIGHTLY_LINK)]
-    blocks.append(InputRichBlockParagraph(text=links))
+        links += [RichMessageButton(text=RichTextBold(text=commit_label), url=commit_url)]
+    links += [RichMessageButton(text=RichTextBold(text="Workflow run"), url=RUN_URL)]
+    blocks.append(InputRichBlockButtons(buttons=links))
     if BRANCH != "main" and GITHUB_REF_TYPE != "tag":
         blocks.append(InputRichBlockParagraph(text=RichTextBold("⚠️⚠️DEV VERSION, PLEASE BACKUP BEFORE INSTALLATION⚠️⚠️")))
         blocks.append(InputRichBlockParagraph(text=RichTextBold("⚠️⚠️测试版，安装前请备份⚠️⚠️")))
