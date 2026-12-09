@@ -31,30 +31,25 @@ asyncio_helper.REQUEST_TIMEOUT = 350
 
 GITHUB_EVENT = json.loads(open(os.environ.get("GITHUB_EVENT_PATH"), "r").read())
 GITHUB_REF_TYPE = os.environ.get("GITHUB_REF_TYPE")
+GITHUB_SERVER_URL = os.environ.get("GITHUB_SERVER_URL")
+GITHUB_REPOSITORY = os.environ.get("GITHUB_REPOSITORY")
+GITHUB_SHA = os.environ.get("GITHUB_SHA")
+commits = GITHUB_EVENT.get('commits', [])
 
 commit_message = ''
 commit_url = ''
 commit_label = ''
 
-def format_commit_messages(commits, max_length=600):
+def format_commit_messages(commits):
     commits_to_show = commits[::-1]
-    messages = [commit['message'].strip() + ' by ' + commit['author']['username']
-                for commit in commits_to_show]
-
-    for kept in range(len(messages), 0, -1):
-        text = '\n------\n'.join(messages[:kept])
-        if kept < len(messages):
-            text += f'\n(other {len(messages) - kept} commits)'
-        if len(text) <= max_length:
-            return text
-
-    omitted_count = len(messages) - 1
-    omitted_message = f'\n(other {omitted_count} commits)' if omitted_count else ''
-    return messages[0][:max_length - len(omitted_message) - 3].rstrip() + '...' + omitted_message
+    message = commits_to_show[0]['message'].strip() + ' by ' + commits_to_show[0]['author']['username']
+    other = len(commits_to_show) - 1
+    if other:
+        message += f'\n(other {other} commits)'
+    return message
 
 try:
-    if 'commits' in GITHUB_EVENT:
-        commits = GITHUB_EVENT['commits']
+    if commits:
         commit_message = format_commit_messages(commits)
     elif 'head_commit' in GITHUB_EVENT:
         commit_message = f'{GITHUB_EVENT["head_commit"]["message"].strip()}'
@@ -74,11 +69,11 @@ except:
     print_exc()
     commit_message = f'(Unexpected Error! So no commit message)'
 
-if 'compare' in GITHUB_EVENT:
+if len(commits) > 1:
     commit_url = GITHUB_EVENT['compare']
     commit_label = 'Compare'
-elif 'head_commit' in GITHUB_EVENT:
-    commit_url = GITHUB_EVENT['head_commit']['url']
+else:
+    commit_url = f"{GITHUB_SERVER_URL}/{GITHUB_REPOSITORY}/commit/{GITHUB_SHA}"
     commit_label = 'Commit'
 
 MAIN_UPDATED_MSG = [
