@@ -37,52 +37,34 @@ commit_url = ''
 commit_label = ''
 
 def format_commit_messages(commits, max_length=600):
-    formatted_commits = []
     commits_to_show = commits[::-1]
+    messages = [commit['message'].strip() + ' by ' + commit['author']['username']
+                for commit in commits_to_show]
 
-    for index, commit in enumerate(commits_to_show):
-        message = commit['message'].strip()
-        if len(message) > 200:
-            message = message[:197] + '...'
-        message += ' by ' + commit['author']['username']
+    for kept in range(len(messages), 0, -1):
+        text = '\n------\n'.join(messages[:kept])
+        if kept < len(messages):
+            text += f'\n(other {len(messages) - kept} commits)'
+        if len(text) <= max_length:
+            return text
 
-        remaining = len(commits_to_show) - index - 1
-        candidate_commits = formatted_commits + [message]
-        candidate_message = '\n------\n'.join(candidate_commits)
-        if remaining:
-            candidate_message += f'\n(other {remaining} commits)'
-
-        if len(candidate_message) > max_length:
-            omitted_count = len(commits_to_show) - index
-            omitted_message = f'(other {omitted_count} commits)'
-            commit_message = '\n------\n'.join(formatted_commits)
-            if commit_message:
-                commit_message += '\n'
-            return commit_message + omitted_message
-
-        formatted_commits.append(message)
-
-    return '\n------\n'.join(formatted_commits)
+    omitted_count = len(messages) - 1
+    omitted_message = f'\n(other {omitted_count} commits)' if omitted_count else ''
+    return messages[0][:max_length - len(omitted_message) - 3].rstrip() + '...' + omitted_message
 
 try:
     if 'commits' in GITHUB_EVENT:
         commits = GITHUB_EVENT['commits']
         commit_message = format_commit_messages(commits)
     elif 'head_commit' in GITHUB_EVENT:
-        msg = GITHUB_EVENT["head_commit"]["message"]
-        if len(msg) > 200:
-            msg = msg[:197] + '...'
-        commit_message = f'{msg.strip()}'
+        commit_message = f'{GITHUB_EVENT["head_commit"]["message"].strip()}'
     else:
         commit_message = f'(no commit message)'
 except IndexError:
     print("[!] IndexError Found! try another way to get commit...")
     try:
         if 'head_commit' in GITHUB_EVENT:
-            msg = GITHUB_EVENT["head_commit"]["message"]
-            if len(msg) > 200:
-                msg = msg[:197] + '...'
-            commit_message = f'{msg.strip()}'
+            commit_message = f'{GITHUB_EVENT["head_commit"]["message"].strip()}'
     except:
         from traceback import print_exc
         print_exc()
