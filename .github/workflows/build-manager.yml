@@ -311,7 +311,7 @@ jobs:
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.build_variant == 'wear' && format('Wear-Manager-{0}', matrix.build_type) || format('Manager-{0}', matrix.build_type) }}
+          name: Manager-${{ matrix.build_type }}
           path: dist/*.apk
 
   telegram-bot-api:
