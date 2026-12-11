@@ -200,7 +200,6 @@ jobs:
       fail-fast: false
       matrix:
         build_type: [ "release", "debug" ]
-        build_variant: [ "mobile", "wear" ]
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -210,8 +209,9 @@ jobs:
       - name: Download artifact
         uses: actions/download-artifact@v8
         with:
-          name: Manager-gradle-${{ matrix.build_variant }}-${{ matrix.build_type }}
+          pattern: Manager-gradle-*-${{ matrix.build_type }}
           path: artifacts/manager
+          merge-multiple: true
       
       - name: Download arm64 ksud
         uses: actions/download-artifact@v8
@@ -304,7 +304,7 @@ jobs:
       - name: Delete gradle build
         uses: GeekyEggo/delete-artifact@v6
         with:
-          name: Manager-gradle-${{ matrix.build_variant }}-${{ matrix.build_type }}
+          name: Manager-gradle-*-${{ matrix.build_type }}
         
       # Installed Managers fetch "Manager-release" for in-app Beta updates, so the mobile
       # artifact keeps that legacy name; wear gets its own artifact.
