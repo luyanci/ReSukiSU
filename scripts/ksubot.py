@@ -7,7 +7,7 @@ from pathlib import Path
 from telebot import asyncio_helper
 from telebot.asyncio_helper import ApiTelegramException
 from telebot.async_telebot import AsyncTeleBot
-from telebot.types import (InputMediaDocument, InputRichBlockDetails, InputRichBlockDocument,
+from telebot.types import (InputFile, InputMediaDocument, InputRichBlockDetails, InputRichBlockDocument,
                            InputRichBlockParagraph, InputRichBlockPreformatted, InputRichBlockSectionHeading,
                            InputRichMessage,InputRichBlockButtons, RichBlockCaption, RichTextBold, RichMessageButton)
 
@@ -185,7 +185,7 @@ def detect_ui_from_filename(apk_path):
     return None
 
 
-def get_release_document_blocks(files):
+def get_release_document_blocks(files, thumbnail_files):
     assets = Path(__file__).resolve().parents[1] / '.github' / 'assets'
     phone_docs, wear_docs = [], []
     debug_docs = []
@@ -193,7 +193,11 @@ def get_release_document_blocks(files):
         path = Path(file)
         debug = path.name.lower().endswith("-debug.apk")
         wear = detect_ui_from_filename(path) == 'Wear OS'
-        thumbnail = None if debug else (assets / ('manager-wear-release.jpg' if wear else 'manager-release.jpg')).as_uri()
+        thumbnail = None
+        if not debug:
+            thumbnail_path = assets / ('manager-wear-release.jpg' if wear else 'manager-release.jpg')
+            thumbnail = InputFile(thumbnail_path)
+            thumbnail_files.append(thumbnail)
         doc = InputRichBlockDocument(
             document=InputMediaDocument(media=path.resolve().as_uri(), thumbnail=thumbnail),
             caption=get_document_caption(file),
@@ -284,13 +288,20 @@ async def main():
     print("[+] Logging in Telegram with bot")
     bot = AsyncTeleBot(BOT_TOKEN)
     rich_message = get_rich_message()
-    rich_message.blocks = get_release_document_blocks(files) + rich_message.blocks
-    print("[+] Rich message: ")
-    print("---")
-    print(rich_message.to_json())
-    print("---")
-    print("[+] Sending")
-    await send_rich_message(bot=bot, chat_id=CHAT_ID, rich_message=rich_message, message_thread_id=MESSAGE_THREAD_ID)
+    thumbnail_files = []
+    try:
+        rich_message.blocks = get_release_document_blocks(files, thumbnail_files) + rich_message.blocks
+        print("[+] Rich message: ")
+        print("---")
+        print(rich_message.to_json())
+        print("---")
+        print("[+] Sending")
+        await send_rich_message(bot=bot, chat_id=CHAT_ID, rich_message=rich_message, message_thread_id=MESSAGE_THREAD_ID)
+    finally:
+        # InputFile opens thumbnail paths eagerly; keep them open until the multipart
+        # request finishes, then release the file descriptors.
+        for thumbnail in thumbnail_files:
+            thumbnail.file.close()
     if TITLE.lower() == "manager" and (BRANCH == "main" or GITHUB_REF_TYPE == "tag"):
         print("[+] Sending main branch updated message")
         await send_rich_message(bot=bot, chat_id=CHAT_ID, rich_message=get_main_updated_message(),
