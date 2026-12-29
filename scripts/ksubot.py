@@ -186,18 +186,22 @@ def detect_ui_from_filename(apk_path):
 
 
 def get_release_document_blocks(files):
+    assets = Path(__file__).resolve().parents[1] / '.github' / 'assets'
     phone_docs, wear_docs = [], []
     debug_docs = []
     for file in files:
         path = Path(file)
+        debug = path.name.lower().endswith("-debug.apk")
+        wear = detect_ui_from_filename(path) == 'Wear OS'
+        thumbnail = None if debug else (assets / ('manager-wear-release.jpg' if wear else 'manager-release.jpg')).as_uri()
         doc = InputRichBlockDocument(
-            document=InputMediaDocument(media=path.resolve().as_uri()),
+            document=InputMediaDocument(media=path.resolve().as_uri(), thumbnail=thumbnail),
             caption=get_document_caption(file),
         )
-        if path.name.lower().endswith("-debug.apk"):
+        if debug:
             debug_docs.append(doc)
             continue
-        if detect_ui_from_filename(path) == 'Wear OS':
+        if wear:
             wear_docs.append(doc)
             continue
         phone_docs.append(doc)
