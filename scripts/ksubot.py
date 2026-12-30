@@ -280,6 +280,40 @@ async def send_rich_message(bot: AsyncTeleBot, chat_id: int, rich_message: Input
         await asyncio.sleep(retry_after)
         return await send_rich_message(bot, chat_id, rich_message, message_thread_id)
 
+def summarize_received_document_thumbnails(lines, filenames):
+    # Only inspect incoming MTProto updates; never echo tokens, IDs or message text.
+    entries = []
+    incoming = False
+    entry = []
+    for line in lines:
+        if re.match(r'^\[\s*\d+\]', line):
+            if entry:
+                entries.append(''.join(entry))
+            incoming = 'UpdatesManager.cpp:' in line and 'Receive ' in line
+            entry = []
+        if incoming:
+            entry.append(line)
+    if entry:
+        entries.append(''.join(entry))
+
+    summaries = []
+    for entry in entries:
+        for document in re.finditer(r'(?m)^( *)(?:document = )?document \{\n(.*?)^\1\}', entry, re.S):
+            indent, body = document.groups()
+            filename = re.search(r'^ *file_name = "([^\n]*)"$', body, re.M)
+            if filename is None or filename[1] not in filenames:
+                continue
+            thumbs = re.search(r'^' + indent + r'  thumbs = vector\[(\d+)\] \{\n(.*?)^'
+                               + indent + r'  \}', body, re.M | re.S)
+            summaries.append({
+                'file_name': filename[1],
+                'thumbs_count': int(thumbs[1]) if thumbs else None,
+                'thumb_sizes': [int(value) for value in re.findall(r'^ *[wh] = (\d+)$', thumbs[2], re.M)]
+                               if thumbs else [],
+            })
+    return summaries
+
+
 def print_thumbnail_upload_log():
     # Never publish the raw TDLib log: it contains tokens and unrelated chat data.
     counts = {'upload_requested': 0, 'uploaded_input_file': 0, 'upload_returned_null': 0,
@@ -309,6 +343,14 @@ def print_thumbnail_upload_log():
                     print(f'[DEBUG] TDLib thumbnail error: {detail}')
                     break
     print('[DEBUG] TDLib thumbnail trace counts (entire run, not per message): ' + json.dumps(counts))
+    filenames = {Path(file).name for file in sys.argv[1:]}
+    with open(bot_api_log, encoding='utf-8', errors='replace') as log:
+        received = summarize_received_document_thumbnails(log, filenames)
+    print(f'[DEBUG] Incoming MTProto APK document observations: {len(received)} (may include repeats)')
+    for document in received:
+        print('[DEBUG] Incoming MTProto document thumbs: ' + json.dumps(document, ensure_ascii=False))
+    if not received:
+        print('[DEBUG] No matching incoming document captured; raw thumbs status remains unknown')
 
 
 async def test_document_thumbnail(apk_path):
