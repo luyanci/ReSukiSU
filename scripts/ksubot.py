@@ -263,7 +263,11 @@ def check_environ():
 async def send_rich_message(bot: AsyncTeleBot, chat_id: int, rich_message: InputRichMessage, message_thread_id=None):
     try:
         await asyncio.sleep(random.uniform(0.2, 0.8))
-        return await bot.send_rich_message(chat_id=chat_id, rich_message=rich_message, message_thread_id=message_thread_id)
+        message = await bot.send_rich_message(chat_id=chat_id, rich_message=rich_message, message_thread_id=message_thread_id)
+        print(f"[DEBUG] Telegram response: message_id={message.message_id}")
+        print("[DEBUG] Returned rich_message (server response, including document thumbnails):")
+        print(json.dumps(message.json.get('rich_message'), ensure_ascii=False))
+        return message
     except ApiTelegramException as e:
         if e.error_code != 429:
             raise
