@@ -305,9 +305,14 @@ def summarize_received_document_thumbnails(lines, filenames):
                 continue
             thumbs = re.search(r'^' + indent + r'  thumbs = vector\[(\d+)\] \{\n(.*?)^'
                                + indent + r'  \}', body, re.M | re.S)
+            flags_match = re.search(r'^' + indent + r'  flags = (-?\d+)$', body, re.M)
+            flags = int(flags_match[1]) if flags_match else None
+            has_thumbs = bool(flags & 1) if flags is not None else None
             summaries.append({
                 'file_name': filename[1],
-                'thumbs_count': int(thumbs[1]) if thumbs else None,
+                'flags': flags,
+                'thumbs_flag': has_thumbs,
+                'thumbs_count': int(thumbs[1]) if thumbs else (0 if has_thumbs is False else None),
                 'thumb_sizes': [int(value) for value in re.findall(r'^ *[wh] = (\d+)$', thumbs[2], re.M)]
                                if thumbs else [],
             })
