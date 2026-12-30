@@ -84,8 +84,12 @@ MAIN_UPDATED_MSG = [
 async def start_bot_api():
     print("[+] Starting Telegram Bot API")
     import subprocess
-    global process
-    process = subprocess.Popen(["./telegram-bot-api-binary", f"--api-id={API_ID}", f"--api-hash={API_HASH}", "--local"])
+    import tempfile
+    global process, bot_api_log
+    fd, bot_api_log = tempfile.mkstemp(prefix='ksubot-thumbnail-', suffix='.log')
+    os.close(fd)
+    process = subprocess.Popen(["./telegram-bot-api-binary", f"--api-id={API_ID}", f"--api-hash={API_HASH}",
+                                "--local", "--verbosity=3", f"--log={bot_api_log}"])
     
 
 async def wait_for_bot_api():
@@ -276,6 +280,37 @@ async def send_rich_message(bot: AsyncTeleBot, chat_id: int, rich_message: Input
         await asyncio.sleep(retry_after)
         return await send_rich_message(bot, chat_id, rich_message, message_thread_id)
 
+def print_thumbnail_upload_log():
+    # Never publish the raw TDLib log: it contains tokens and unrelated chat data.
+    counts = {'upload_requested': 0, 'uploaded_input_file': 0, 'upload_returned_null': 0,
+              'mtproto_document_with_thumb': 0, 'mtproto_document_without_thumb': 0}
+    pending_document = False
+    with open(bot_api_log, encoding='utf-8', errors='replace') as log:
+        for line in log:
+            if 'Ask to upload thumbnail ' in line:
+                counts['upload_requested'] += 1
+            if 'has been uploaded as ' in line and 'Thumbnail ' in line:
+                if 'has been uploaded as null' in line:
+                    counts['upload_returned_null'] += 1
+                elif 'has been uploaded as inputFile' in line:
+                    counts['uploaded_input_file'] += 1
+            if 'inputMediaUploadedDocument {' in line:
+                pending_document = True
+            elif pending_document and 'thumb = ' in line:
+                key = 'mtproto_document_without_thumb' if 'thumb = null' in line else 'mtproto_document_with_thumb'
+                counts[key] += 1
+                pending_document = False
+            for marker in ('Ignore thumbnail file: ', 'Failed to '):
+                if (marker in line and 'thumbnail' in line.lower()
+                        and ('PhotoSize.cpp:' in line or 'FileManager.cpp:' in line)):
+                    detail = line[line.index(marker):].strip()
+                    for secret in (BOT_TOKEN, API_HASH):
+                        detail = detail.replace(secret, '<redacted>')
+                    print(f'[DEBUG] TDLib thumbnail error: {detail}')
+                    break
+    print('[DEBUG] TDLib thumbnail trace counts (entire run, not per message): ' + json.dumps(counts))
+
+
 async def test_document_thumbnail(apk_path):
     # Temporary direct HTTP comparison; bypass pyTelegramBotAPI's media conversion.
     import aiohttp
@@ -375,5 +410,8 @@ if __name__ == "__main__":
     finally:
         try:
             process.kill()
+            process.wait()
+            print_thumbnail_upload_log()
+            os.unlink(bot_api_log)
         except:
             pass
