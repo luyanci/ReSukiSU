@@ -276,29 +276,66 @@ async def send_rich_message(bot: AsyncTeleBot, chat_id: int, rich_message: Input
         await asyncio.sleep(retry_after)
         return await send_rich_message(bot, chat_id, rich_message, message_thread_id)
 
-async def test_document_thumbnail(bot, apk_path):
-    # Temporary comparison with sendRichMessage, using the same local file URIs.
+async def test_document_thumbnail(apk_path):
+    # Temporary direct HTTP comparison; bypass pyTelegramBotAPI's media conversion.
+    import aiohttp
+    import subprocess
+    from contextlib import ExitStack
+    from importlib.metadata import version
+
     assets = Path(__file__).resolve().parents[1] / '.github' / 'assets'
     wear = detect_ui_from_filename(apk_path) == 'Wear OS'
     thumbnail = assets / ('manager-wear-release.jpg' if wear else 'manager-release.jpg')
-    try:
-        message = await bot.send_document(
-            chat_id=CHAT_ID,
-            message_thread_id=MESSAGE_THREAD_ID,
-            document=Path(apk_path).resolve().as_uri(),
-            thumbnail=thumbnail.as_uri(),
-            caption='缩略图对照测试 / Thumbnail comparison: sendDocument',
-        )
-        print(f"[DEBUG] sendDocument response: message_id={message.message_id}")
-        print("[DEBUG] Returned document (server response, including thumbnail):")
-        print(json.dumps(message.json['document'], ensure_ascii=False))
-    except ApiTelegramException as e:
-        if e.error_code != 429:
-            raise
-        retry_after = e.result_json['parameters']['retry_after']
-        print(f"[-] Hit Telegram flood limit, retrying after {retry_after} seconds...")
-        await asyncio.sleep(retry_after)
-        return await test_document_thumbnail(bot, apk_path)
+    apk = Path(apk_path).resolve()
+    print(f"[DEBUG] pyTelegramBotAPI version: {version('pyTelegramBotAPI')}")
+    binary_version = subprocess.run(['./telegram-bot-api-binary', '--version'],
+                                    capture_output=True, text=True, check=True)
+    print(f"[DEBUG] Bot API binary version: {binary_version.stdout.strip()} {binary_version.stderr.strip()}")
+    # Ubuntu runners provide `file`; it reports JPEG encoding and pixel dimensions.
+    image_info = subprocess.check_output(['file', '--brief', str(thumbnail)], text=True).strip()
+    print(f"[DEBUG] Thumbnail: {thumbnail.name}; bytes={thumbnail.stat().st_size}; {image_info}")
+
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=350)) as session:
+        for upload_apk in (False, True):
+            mode = 'multipart-apk-and-jpeg' if upload_apk else 'local-apk-multipart-jpeg'
+            while True:
+                # Reopen every part on retries: aiohttp consumes and closes streams.
+                with ExitStack() as stack:
+                    form = aiohttp.FormData()
+                    form.add_field('chat_id', str(CHAT_ID))
+                    if MESSAGE_THREAD_ID is not None:
+                        form.add_field('message_thread_id', str(MESSAGE_THREAD_ID))
+                    form.add_field('caption', f'缩略图对照测试 / Thumbnail comparison: {mode}')
+                    form.add_field('thumbnail', 'attach://thumb')
+                    form.add_field('thumb', stack.enter_context(thumbnail.open('rb')),
+                                   filename=thumbnail.name, content_type='image/jpeg')
+                    if upload_apk:
+                        form.add_field('document', stack.enter_context(apk.open('rb')),
+                                       filename=apk.name, content_type='application/octet-stream')
+                    else:
+                        form.add_field('document', apk.as_uri())
+                    print(f"[DEBUG] Direct sendDocument: mode={mode}; apk={apk.name}; "
+                          f"apk_bytes={apk.stat().st_size}; thumbnail=attach://thumb; "
+                          "JPEG file part=thumb (image/jpeg); using CI chat/topic")
+                    async with session.post(f'{BOT_API_BASE_URL}/bot{BOT_TOKEN}/sendDocument', data=form) as response:
+                        result = await response.json()
+                        status = response.status
+                if result.get('ok'):
+                    message = result['result']
+                    print(f"[DEBUG] Direct sendDocument response: mode={mode}; message_id={message['message_id']}")
+                    print(json.dumps(message['document'], ensure_ascii=False))
+                    if message['document'].get('thumbnail'):
+                        print('[DEBUG] Thumbnail returned; stopping comparison')
+                        return
+                    print(f'[DEBUG] No thumbnail returned for {mode}')
+                    break
+                if result.get('error_code') == 429:
+                    retry_after = result['parameters']['retry_after']
+                    print(f'[-] Direct sendDocument flood limit; retrying after {retry_after} seconds')
+                    await asyncio.sleep(retry_after)
+                    continue
+                raise RuntimeError(f"Direct sendDocument failed: HTTP {status}; "
+                                   f"error_code={result.get('error_code')}; {result.get('description')}")
 
 
 async def main():
@@ -326,8 +363,8 @@ async def main():
                                 message_thread_id=DEVELOPING_THREAD_ID)
     test_apk = next((file for file in files if not Path(file).name.lower().endswith('-debug.apk')), None)
     if test_apk is not None:
-        print("[DEBUG] Sending one Release APK via sendDocument for thumbnail comparison")
-        await test_document_thumbnail(bot, test_apk)
+        print("[DEBUG] Testing direct sendDocument multipart thumbnails (at most two successful sends)")
+        await test_document_thumbnail(test_apk)
     print("[+] Done!")
 
 if __name__ == "__main__":
