@@ -276,6 +276,31 @@ async def send_rich_message(bot: AsyncTeleBot, chat_id: int, rich_message: Input
         await asyncio.sleep(retry_after)
         return await send_rich_message(bot, chat_id, rich_message, message_thread_id)
 
+async def test_document_thumbnail(bot, apk_path):
+    # Temporary comparison with sendRichMessage, using the same local file URIs.
+    assets = Path(__file__).resolve().parents[1] / '.github' / 'assets'
+    wear = detect_ui_from_filename(apk_path) == 'Wear OS'
+    thumbnail = assets / ('manager-wear-release.jpg' if wear else 'manager-release.jpg')
+    try:
+        message = await bot.send_document(
+            chat_id=CHAT_ID,
+            message_thread_id=MESSAGE_THREAD_ID,
+            document=Path(apk_path).resolve().as_uri(),
+            thumbnail=thumbnail.as_uri(),
+            caption='缩略图对照测试 / Thumbnail comparison: sendDocument',
+        )
+        print(f"[DEBUG] sendDocument response: message_id={message.message_id}")
+        print("[DEBUG] Returned document (server response, including thumbnail):")
+        print(json.dumps(message.json['document'], ensure_ascii=False))
+    except ApiTelegramException as e:
+        if e.error_code != 429:
+            raise
+        retry_after = e.result_json['parameters']['retry_after']
+        print(f"[-] Hit Telegram flood limit, retrying after {retry_after} seconds...")
+        await asyncio.sleep(retry_after)
+        return await test_document_thumbnail(bot, apk_path)
+
+
 async def main():
     print("[+] Uploading to telegram")
     check_environ()
@@ -299,6 +324,10 @@ async def main():
         print("[+] Sending main branch updated message")
         await send_rich_message(bot=bot, chat_id=CHAT_ID, rich_message=get_main_updated_message(),
                                 message_thread_id=DEVELOPING_THREAD_ID)
+    test_apk = next((file for file in files if not Path(file).name.lower().endswith('-debug.apk')), None)
+    if test_apk is not None:
+        print("[DEBUG] Sending one Release APK via sendDocument for thumbnail comparison")
+        await test_document_thumbnail(bot, test_apk)
     print("[+] Done!")
 
 if __name__ == "__main__":
